@@ -17,7 +17,6 @@ Coordinates below are 1-based: row 1 is the top row, column 1 is the left column
 ## The test cases
 
 | File | What it is | What to do | Expected result |
-|---|---|---|---|
 | `01_easy.txt` | Easy puzzle, 40 clues, one solution | Place a legal digit. Then type a digit already in that row, column, box or diagonal. | The legal digit is placed. The repeat is refused with a message naming the rule, the cells flash red, and Mistakes goes to 1/3. |
 | `02_hard.txt` | Hard puzzle, 22 clues, one solution | Press **SOLVE**. | Solved at once; the popup reads "SOLVED BY THE PROGRAM". |
 | `03_empty.txt` | Empty board | Press **SOLVE**. | A complete valid Sudoku X grid is built from nothing. |
