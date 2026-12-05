@@ -10,6 +10,7 @@ import javax.swing.AbstractAction;
 import javax.swing.ActionMap;
 import javax.swing.InputMap;
 import javax.swing.JComponent;
+import javax.swing.JOptionPane;
 import javax.swing.KeyStroke;
 import javax.swing.Timer;
 import java.awt.Color;
@@ -24,6 +25,7 @@ import java.awt.event.HierarchyEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.geom.RoundRectangle2D;
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -31,8 +33,10 @@ import java.util.Optional;
  * the undo, erase and pencil buttons, the number pad, and MENU and SOLVE buttons. It translates
  * clicks and keys into GameSession calls and shows the result popup when the game ends.
  *
- * Keyboard: 1 to 9 enter a digit, arrows move, Backspace or Delete erase, Ctrl/Cmd+Z undo,
- * N toggles pencil notes, Esc or P pause.
+ * Keyboard: 1 to 9 enter a digit, arrows move, Shift+arrows add cells to the selection,
+ * Ctrl/Cmd+A selects every cell, Backspace or Delete erase, Ctrl/Cmd+Z undo, N toggles pencil
+ * notes, Esc or P pause. With several cells selected, digits go in as pencil notes and
+ * erase clears all of them.
  */
 public class GamePanel extends BackdropPanel {
     private final SaveManager saves;
@@ -48,6 +52,7 @@ public class GamePanel extends BackdropPanel {
             new String[] {"buttons/pen_off.png", "buttons/pen_on.png"}, "Pencil notes (N)", this::toggleNotes);
     private final PauseButton pauseButton = new PauseButton(this::togglePause);
     private final GlassButton menuButton = new GlassButton("MENU");
+    private final GlassButton resetButton = new GlassButton("RESET");
     private final GlassButton solveButton = new GlassButton("SOLVE");
     private final ResultOverlay overlay;
     private final Timer clockTimer = new Timer(100, e -> repaint());
@@ -71,11 +76,12 @@ public class GamePanel extends BackdropPanel {
         this.onMenu = onMenu;
         setLayout(null);
 
-        for (GlassButton b : new GlassButton[] {menuButton, solveButton}) {
+        for (GlassButton b : new GlassButton[] {menuButton, resetButton, solveButton}) {
             b.setFocusable(false);
             b.setForeground(Theme.INK);
         }
         menuButton.addActionListener(e -> leave());
+        resetButton.addActionListener(e -> reset());
         solveButton.addActionListener(e -> solve());
 
         overlay = new ResultOverlay(onNewGame, this::leave);
@@ -88,6 +94,7 @@ public class GamePanel extends BackdropPanel {
         add(penButton);
         add(pauseButton);
         add(menuButton);
+        add(resetButton);
         add(solveButton);
 
         installKeys();
@@ -179,6 +186,12 @@ public class GamePanel extends BackdropPanel {
             showToast("Select a cell first.");
             return;
         }
+        if (board.selectionCount() > 1) {
+            // A digit in many cells at once would break the rules, so several cells mean pencil notes.
+            if (session.notesMode()) session.enterNotes(board.selectedCells(), d);
+            else showToast("Several cells selected: press N for pencil notes, or select one cell.");
+            return;
+        }
         int r = board.selectedRow(), c = board.selectedCol();
         MoveResult result = session.enter(r, c, d);
         if (result.accepted()) return;
@@ -187,7 +200,27 @@ public class GamePanel extends BackdropPanel {
     }
 
     public void erase() {
-        if (playing() && board.hasSelection()) session.erase(board.selectedRow(), board.selectedCol());
+        if (playing() && board.hasSelection()) session.erase(board.selectedCells());
+    }
+
+    public void selectAll() {
+        if (playing()) board.selectAll();
+    }
+
+    /** Starts the puzzle over after the player confirms. The clock stops while the question is open. */
+    public void reset() {
+        if (session == null || session.status() != GameSession.Status.PLAYING) return;
+        session.pause();
+        int answer = JOptionPane.showConfirmDialog(this,
+                "Reset the board?\nYour digits, notes, mistakes and time will be cleared.",
+                "Reset board", JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer == JOptionPane.YES_OPTION) {
+            session.reset();
+            board.clearSelection();
+            toastUntil = 0;
+        }
+        if (!paused) session.start();
+        repaint();
     }
 
     public void undo() {
@@ -234,6 +267,10 @@ public class GamePanel extends BackdropPanel {
             bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_0 + d, 0), () -> enterDigit(digit));
             bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_NUMPAD0 + d, 0), () -> enterDigit(digit));
         }
+        bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_UP, InputEvent.SHIFT_DOWN_MASK), () -> extendCursor(-1, 0));
+        bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, InputEvent.SHIFT_DOWN_MASK), () -> extendCursor(1, 0));
+        bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, InputEvent.SHIFT_DOWN_MASK), () -> extendCursor(0, -1));
+        bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, InputEvent.SHIFT_DOWN_MASK), () -> extendCursor(0, 1));
         bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), () -> moveCursor(-1, 0));
         bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), () -> moveCursor(1, 0));
         bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), () -> moveCursor(0, -1));
@@ -247,10 +284,15 @@ public class GamePanel extends BackdropPanel {
         int shortcut = GraphicsEnvironment.isHeadless() ? InputEvent.CTRL_DOWN_MASK
                 : Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
         bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_Z, shortcut), this::undo);
+        bind(im, am, KeyStroke.getKeyStroke(KeyEvent.VK_A, shortcut), this::selectAll);
     }
 
     private void moveCursor(int dr, int dc) {
         if (playing()) board.moveSelection(dr, dc);
+    }
+
+    private void extendCursor(int dr, int dc) {
+        if (playing()) board.extendSelection(dr, dc);
     }
 
     private static int bindings;
@@ -307,11 +349,13 @@ public class GamePanel extends BackdropPanel {
         double padTop = py + 0.37 * ph;
         pad.setBounds(round(colX), round(padTop), round(padSize), round(padSize));
 
-        double pillTop = padTop + padSize + 0.03 * ph, pillH = 0.07 * ph, pillW = (colW - gap) / 2;
+        double pillTop = padTop + padSize + 0.03 * ph, pillH = 0.07 * ph, pillW = (colW - 2 * gap) / 3;
         menuButton.setBounds(round(colX), round(pillTop), round(pillW), round(pillH));
-        solveButton.setBounds(round(colX + pillW + gap), round(pillTop), round(pillW), round(pillH));
+        resetButton.setBounds(round(colX + pillW + gap), round(pillTop), round(pillW), round(pillH));
+        solveButton.setBounds(round(colX + 2 * (pillW + gap)), round(pillTop), round(pillW), round(pillH));
         Font small = Theme.body((float) (pillH * 0.38), Font.PLAIN);
         menuButton.setFont(small);
+        resetButton.setFont(small);
         solveButton.setFont(small);
     }
 

@@ -11,6 +11,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Toolkit;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Rectangle2D;
@@ -21,13 +22,22 @@ import java.util.List;
  * The 9×9 grid, drawn entirely in code. It shows the session's board, the selected cell with
  * its row, column, box and diagonal, every cell holding the same digit, pencil notes, and a red
  * flash on the cells involved in a refused entry. It changes nothing itself; GamePanel does that.
+ *
+ * Selection can hold many cells. Plain click selects one, Ctrl/Cmd+click adds or removes a cell,
+ * Shift+click selects the rectangle from the last plain click, and dragging sweeps a rectangle.
+ * One cell is always the "cursor" (the last one touched): with a single cell selected its
+ * row, column, box, diagonals and matching digits are highlighted as before.
  */
 public class BoardPanel extends JComponent {
     private static final long FLASH_MILLIS = 1100;
 
     private GameSession session;
-    private int selRow = -1;
+    private int selRow = -1;   // the cursor cell, -1 when nothing is selected
     private int selCol = -1;
+    private int anchorRow = -1; // where a Shift-click or drag rectangle starts
+    private int anchorCol = -1;
+    private final boolean[][] selected = new boolean[9][9];
+    private int selectedCount;
     private boolean paused;
 
     private final List<int[]> flashCells = new ArrayList<>();
@@ -46,24 +56,47 @@ public class BoardPanel extends JComponent {
             }
             repaint();
         });
-        addMouseListener(new MouseAdapter() {
+        MouseAdapter mouse = new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
                 if (paused) return;
-                double pitch = pitch();
-                int c = (int) Math.floor((e.getX() - frame()) / pitch);
-                int r = (int) Math.floor((e.getY() - frame()) / pitch);
-                if (r >= 0 && r < 9 && c >= 0 && c < 9) select(r, c);
+                int[] cell = cellAt(e);
+                if (cell == null) return;
+                int shortcut = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+                if ((e.getModifiersEx() & shortcut) != 0) {
+                    toggle(cell[0], cell[1]);
+                } else if (e.isShiftDown() && anchorRow >= 0) {
+                    selectRectangle(anchorRow, anchorCol, cell[0], cell[1]);
+                } else {
+                    select(cell[0], cell[1]);
+                }
             }
-        });
+
+            @Override
+            public void mouseDragged(MouseEvent e) {
+                if (paused || anchorRow < 0) return;
+                int shortcut = Toolkit.getDefaultToolkit().getMenuShortcutKeyMaskEx();
+                if ((e.getModifiersEx() & shortcut) != 0) return; // Ctrl/Cmd toggles on press only
+                int[] cell = cellAt(e);
+                if (cell != null) selectRectangle(anchorRow, anchorCol, cell[0], cell[1]);
+            }
+        };
+        addMouseListener(mouse);
+        addMouseMotionListener(mouse);
+    }
+
+    private int[] cellAt(MouseEvent e) {
+        double pitch = pitch();
+        int c = (int) Math.floor((e.getX() - frame()) / pitch);
+        int r = (int) Math.floor((e.getY() - frame()) / pitch);
+        return (r >= 0 && r < 9 && c >= 0 && c < 9) ? new int[] {r, c} : null;
     }
 
     // ----- state -----
 
     public void setSession(GameSession session) {
         this.session = session;
-        selRow = -1;
-        selCol = -1;
+        clearSelection();
         flashCells.clear();
         flashRow = -1;
         repaint();
@@ -75,9 +108,14 @@ public class BoardPanel extends JComponent {
     }
 
     public boolean hasSelection() {
-        return selRow >= 0;
+        return selectedCount > 0;
     }
 
+    public int selectionCount() {
+        return selectedCount;
+    }
+
+    /** The cursor cell: the last one clicked or moved to. */
     public int selectedRow() {
         return selRow;
     }
@@ -86,10 +124,92 @@ public class BoardPanel extends JComponent {
         return selCol;
     }
 
+    public boolean isSelected(int r, int c) {
+        return selected[r][c];
+    }
+
+    /** Every selected cell as {row, col}, in reading order. */
+    public List<int[]> selectedCells() {
+        List<int[]> out = new ArrayList<>();
+        for (int r = 0; r < 9; r++) {
+            for (int c = 0; c < 9; c++) if (selected[r][c]) out.add(new int[] {r, c});
+        }
+        return out;
+    }
+
+    /** Selects exactly one cell. */
     public void select(int r, int c) {
+        clearMarks();
+        mark(r, c, true);
         selRow = r;
         selCol = c;
+        anchorRow = r;
+        anchorCol = c;
         repaint();
+    }
+
+    /** Adds the cell to the selection, or removes it when it is already selected. */
+    public void toggle(int r, int c) {
+        mark(r, c, !selected[r][c]);
+        anchorRow = r;
+        anchorCol = c;
+        if (selected[r][c]) {
+            selRow = r;
+            selCol = c;
+        } else if (selectedCount == 0) {
+            selRow = -1;
+            selCol = -1;
+        } else if (selRow == r && selCol == c) {
+            int[] first = selectedCells().get(0); // the cursor cell was removed, so hand it to another cell
+            selRow = first[0];
+            selCol = first[1];
+        }
+        repaint();
+    }
+
+    /** Selects the rectangle between two corner cells, replacing the old selection. */
+    public void selectRectangle(int r1, int c1, int r2, int c2) {
+        clearMarks();
+        for (int r = Math.min(r1, r2); r <= Math.max(r1, r2); r++) {
+            for (int c = Math.min(c1, c2); c <= Math.max(c1, c2); c++) mark(r, c, true);
+        }
+        selRow = r2;
+        selCol = c2;
+        repaint();
+    }
+
+    /** Selects all 81 cells. */
+    public void selectAll() {
+        for (int r = 0; r < 9; r++) {
+            for (int c = 0; c < 9; c++) mark(r, c, true);
+        }
+        if (selRow < 0) {
+            selRow = 4;
+            selCol = 4;
+        }
+        anchorRow = selRow;
+        anchorCol = selCol;
+        repaint();
+    }
+
+    public void clearSelection() {
+        clearMarks();
+        selRow = -1;
+        selCol = -1;
+        anchorRow = -1;
+        anchorCol = -1;
+        repaint();
+    }
+
+    private void mark(int r, int c, boolean on) {
+        if (selected[r][c] == on) return;
+        selected[r][c] = on;
+        selectedCount += on ? 1 : -1;
+    }
+
+    private void clearMarks() {
+        for (boolean[] row : selected) java.util.Arrays.fill(row, false);
+        selectedCount = 0;
     }
 
     /** Moves the selection, starting from the center when nothing is selected yet. */
@@ -99,6 +219,19 @@ public class BoardPanel extends JComponent {
             return;
         }
         select(Math.floorMod(selRow + dr, 9), Math.floorMod(selCol + dc, 9));
+    }
+
+    /** Like moveSelection, but keeps the cells already selected and adds the new one (Shift+arrow). */
+    public void extendSelection(int dr, int dc) {
+        if (!hasSelection()) {
+            select(4, 4);
+            return;
+        }
+        int r = Math.floorMod(selRow + dr, 9), c = Math.floorMod(selCol + dc, 9);
+        mark(r, c, true);
+        selRow = r;
+        selCol = c;
+        repaint();
     }
 
     /** Briefly marks the entered cell and the cells whose digit broke the rule. */
@@ -165,7 +298,7 @@ public class BoardPanel extends JComponent {
 
         // cell backgrounds
         double flash = flashRow >= 0 ? Math.max(0, (flashUntil - System.currentTimeMillis()) / (double) FLASH_MILLIS) : 0;
-        int selDigit = (board != null && hasSelection() && !paused) ? board.get(selRow, selCol) : 0;
+        int selDigit = (board != null && selectedCount == 1 && !paused) ? board.get(selRow, selCol) : 0;
         for (int r = 0; r < 9; r++) {
             for (int c = 0; c < 9; c++) {
                 g2.setColor(cellColor(board, r, c, selDigit, flash));
@@ -194,13 +327,15 @@ public class BoardPanel extends JComponent {
         if (paused) return base;
 
         if (hasSelection()) {
-            boolean peer = r == selRow || c == selCol
-                    || (r / 3 == selRow / 3 && c / 3 == selCol / 3)
-                    || (Board.onMainDiagonal(selRow, selCol) && Board.onMainDiagonal(r, c))
-                    || (Board.onAntiDiagonal(selRow, selCol) && Board.onAntiDiagonal(r, c));
-            if (peer) base = Theme.mix(base, Theme.CELL_PEER, 0.45);
-            if (selDigit != 0 && board != null && board.get(r, c) == selDigit) base = Theme.CELL_SAME;
-            if (r == selRow && c == selCol) base = Theme.CELL_SELECTED;
+            if (selectedCount == 1) { // the guide highlights only make sense for a single cell
+                boolean peer = r == selRow || c == selCol
+                        || (r / 3 == selRow / 3 && c / 3 == selCol / 3)
+                        || (Board.onMainDiagonal(selRow, selCol) && Board.onMainDiagonal(r, c))
+                        || (Board.onAntiDiagonal(selRow, selCol) && Board.onAntiDiagonal(r, c));
+                if (peer) base = Theme.mix(base, Theme.CELL_PEER, 0.45);
+                if (selDigit != 0 && board != null && board.get(r, c) == selDigit) base = Theme.CELL_SAME;
+            }
+            if (selected[r][c]) base = Theme.CELL_SELECTED;
         }
         if (flash > 0) {
             boolean hit = r == flashRow && c == flashCol;

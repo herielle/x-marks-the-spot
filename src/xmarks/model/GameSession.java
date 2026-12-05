@@ -3,7 +3,9 @@ package xmarks.model;
 import xmarks.util.GameTimer;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
+import java.util.List;
 import java.util.function.Consumer;
 
 /**
@@ -24,7 +26,13 @@ public final class GameSession {
 
     public enum Status { PLAYING, WON, LOST, SOLVED_BY_PROGRAM }
 
-    private record Move(int r, int c, int previous, int next) {}
+    /**
+     * One undoable step. For an entry, ownNotes is the cell's pencil mask before the digit went in
+     * and removedNotes lists the other cells that lost their note for that digit, so undo can put
+     * them back. joinsPrevious chains the moves of one multi-cell erase into a single undo.
+     */
+    private record Move(int r, int c, int previous, int next, int ownNotes,
+                        List<int[]> removedNotes, boolean joinsPrevious) {}
 
     private final Board board;
     private final GameTimer timer = new GameTimer();
@@ -70,8 +78,10 @@ public final class GameSession {
 
         if (result.accepted()) {
             if (previous != d) {
-                history.push(new Move(r, c, previous, d));
+                int own = notes[r][c];
                 notes[r][c] = 0;
+                List<int[]> removed = clearPeerNotes(r, c, d);
+                history.push(new Move(r, c, previous, d, own, removed, false));
             }
             if (board.isComplete()) finish(Status.WON);
         } else if (result.rule() != null) {
@@ -84,33 +94,111 @@ public final class GameSession {
 
     /** Empties a cell, or wipes its pencil notes when it is already empty. */
     public boolean erase(int r, int c) {
+        return erase(List.of(new int[] {r, c}));
+    }
+
+    /**
+     * Erases several cells at once. Undo brings all the erased digits back in one step.
+     * A cell that is already empty has its pencil notes wiped instead.
+     */
+    public boolean erase(List<int[]> cells) {
         if (status != Status.PLAYING) return false;
-        int previous = board.get(r, c);
-        boolean changed;
-        if (board.clear(r, c)) {
-            history.push(new Move(r, c, previous, 0));
-            changed = true;
-        } else if (previous == 0 && notes[r][c] != 0) {
-            notes[r][c] = 0;
-            changed = true;
-        } else {
-            changed = false;
+        boolean changed = false, firstMove = true;
+        for (int[] cell : cells) {
+            int r = cell[0], c = cell[1];
+            int previous = board.get(r, c);
+            if (board.clear(r, c)) {
+                history.push(new Move(r, c, previous, 0, 0, List.of(), !firstMove));
+                firstMove = false;
+                changed = true;
+            } else if (previous == 0 && notes[r][c] != 0) {
+                notes[r][c] = 0;
+                changed = true;
+            }
         }
         if (changed) onChange.accept(this);
         return changed;
     }
 
     /**
-     * Reverses the latest entry or erase. Mistakes stay counted. Moves are undone in reverse
-     * order, so the earlier state was legal when it was made and place() accepts it again.
+     * Pencil-mode entry for several cells. When every empty target already carries the note it is
+     * removed from all of them, otherwise it is added to all of them, so the same key press
+     * behaves the same way no matter how many cells are selected.
+     */
+    public boolean enterNotes(List<int[]> cells, int d) {
+        if (status != Status.PLAYING || !notesMode) return false;
+        int bit = 1 << (d - 1);
+        List<int[]> targets = new ArrayList<>();
+        boolean allHave = true;
+        for (int[] cell : cells) {
+            if (board.get(cell[0], cell[1]) != 0 || board.isGiven(cell[0], cell[1])) continue;
+            targets.add(cell);
+            if ((notes[cell[0]][cell[1]] & bit) == 0) allHave = false;
+        }
+        if (targets.isEmpty()) return false;
+        for (int[] cell : targets) {
+            if (allHave) notes[cell[0]][cell[1]] &= ~bit;
+            else notes[cell[0]][cell[1]] |= bit;
+        }
+        onChange.accept(this);
+        return true;
+    }
+
+    /** Removes the note for digit d from every cell that shares a row, column, box or diagonal with (r, c). */
+    private List<int[]> clearPeerNotes(int r, int c, int d) {
+        int bit = 1 << (d - 1);
+        List<int[]> removed = new ArrayList<>();
+        for (int i = 0; i < Board.SIZE; i++) {
+            for (int j = 0; j < Board.SIZE; j++) {
+                if (Board.arePeers(r, c, i, j) && (notes[i][j] & bit) != 0) {
+                    notes[i][j] &= ~bit;
+                    removed.add(new int[] {i, j});
+                }
+            }
+        }
+        return removed;
+    }
+
+    /**
+     * Reverses the latest entry or erase (a multi-cell erase counts as one). Mistakes stay counted.
+     * Moves are undone in reverse order, so the earlier state was legal when it was made and
+     * place() accepts it again. Notes that the entry wiped out are restored too.
      */
     public boolean undo() {
         if (status != Status.PLAYING || history.isEmpty()) return false;
-        Move m = history.pop();
-        if (m.previous() == 0) board.clear(m.r(), m.c());
-        else board.place(m.r(), m.c(), m.previous());
+        Move m;
+        do {
+            m = history.pop();
+            if (m.previous() == 0) board.clear(m.r(), m.c());
+            else board.place(m.r(), m.c(), m.previous());
+            if (m.next() != 0) restoreNotes(m);
+        } while (m.joinsPrevious() && !history.isEmpty());
         onChange.accept(this);
         return true;
+    }
+
+    private void restoreNotes(Move m) {
+        if (m.previous() == 0) notes[m.r()][m.c()] = m.ownNotes();
+        int bit = 1 << (m.next() - 1);
+        for (int[] cell : m.removedNotes()) {
+            if (board.get(cell[0], cell[1]) == 0) notes[cell[0]][cell[1]] |= bit;
+        }
+    }
+
+    /**
+     * Starts the puzzle over: the player's digits, notes, undo history, mistakes and clock are
+     * cleared and only the given digits remain. The timer keeps running if it was running.
+     */
+    public void reset() {
+        if (status != Status.PLAYING) return;
+        board.clearEntries();
+        for (int[] row : notes) java.util.Arrays.fill(row, 0);
+        history.clear();
+        mistakes = 0;
+        boolean wasRunning = timer.isRunning();
+        timer.reset();
+        if (wasRunning) timer.start();
+        onChange.accept(this);
     }
 
     /** Accepts a grid produced by the solver. Ends the game without a win. */

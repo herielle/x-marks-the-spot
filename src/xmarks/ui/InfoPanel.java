@@ -21,7 +21,7 @@ public class InfoPanel extends BackdropPanel {
         GlassPanel card = new GlassPanel(36, 120);
         card.setLayout(new BorderLayout(0, 14));
         card.setBorder(BorderFactory.createEmptyBorder(26, 36, 26, 36));
-        card.setPreferredSize(new Dimension(660, 440));
+        card.setPreferredSize(new Dimension(700, 520));
 
         JLabel heading = new JLabel(title.toUpperCase(), SwingConstants.CENTER);
         heading.setFont(Theme.title(30f));

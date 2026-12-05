@@ -9,9 +9,13 @@ public class HowToPlayPanel extends InfoPanel {
             + "An entry that breaks a rule is refused, and the message names the rule involved. "
             + "Each refusal adds a mistake, and the game ends at 3 mistakes.\n\n"
             + "Erase clears the selected cell, Undo takes back your last entry, and the pencil "
-            + "switches to notes for jotting candidate digits. Arrow keys move, Backspace erases, "
-            + "N toggles notes, and Esc pauses.\n\n"
-            + "SOLVE finishes the puzzle from the board exactly as you left it.";
+            + "switches to notes. A correct digit also clears its note from the cells that share "
+            + "its row, column, box or diagonal.\n\n"
+            + "To pick several cells, Ctrl/Cmd+click, Shift+click, drag, or press Shift+arrows. "
+            + "Ctrl/Cmd+A selects them all. With several cells selected, digits become notes and "
+            + "Erase clears them all.\n\n"
+            + "RESET starts the puzzle over. SOLVE finishes it from the board as you left it. "
+            + "Arrows move, N toggles notes, Esc pauses.";
 
     public HowToPlayPanel(Runnable onBack) {
         super("How to play", BODY, onBack);

@@ -73,6 +73,24 @@ public final class Board {
         return true;
     }
 
+    /** Empties every cell the player filled in, leaving the given digits. Used to reset a puzzle. */
+    public void clearEntries() {
+        for (int r = 0; r < SIZE; r++) {
+            for (int c = 0; c < SIZE; c++) {
+                if (!given[r][c]) cells[r][c] = 0;
+            }
+        }
+    }
+
+    /** True when (r1, c1) and (r2, c2) are different cells sharing a row, column, box or diagonal. */
+    public static boolean arePeers(int r1, int c1, int r2, int c2) {
+        if (r1 == r2 && c1 == c2) return false;
+        return r1 == r2 || c1 == c2
+                || (r1 / BOX == r2 / BOX && c1 / BOX == c2 / BOX)
+                || (onMainDiagonal(r1, c1) && onMainDiagonal(r2, c2))
+                || (onAntiDiagonal(r1, c1) && onAntiDiagonal(r2, c2));
+    }
+
     public boolean isComplete() {
         for (int[] row : cells) {
             for (int v : row) if (v == 0) return false;

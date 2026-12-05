@@ -1,0 +1,82 @@
+package xmarks;
+
+import xmarks.model.Board;
+import xmarks.model.GameSession;
+
+import java.util.List;
+
+/** Console check for the select-many, note-clearing and reset features. Run it like ConsoleCheck. */
+public class FeatureCheck {
+    private static int failures = 0;
+
+    private static void check(String what, boolean ok) {
+        System.out.println((ok ? "PASS  " : "FAIL  ") + what);
+        if (!ok) failures++;
+    }
+
+    private static boolean hasNote(GameSession s, int r, int c, int d) {
+        return (s.notesMask(r, c) & (1 << (d - 1))) != 0;
+    }
+
+    public static void main(String[] args) {
+        // --- 2. answering a digit removes that note from the row, column, box and diagonal ---
+        GameSession s = new GameSession(new Board());
+        s.toggleNotesMode();
+        // (0,5) same row, (5,0) same column, (1,1) same box and diagonal, (7,7) diagonal only, (4,2) unrelated
+        for (int[] cell : new int[][] {{0, 5}, {5, 0}, {1, 1}, {7, 7}, {4, 2}}) s.enter(cell[0], cell[1], 1);
+        s.enter(0, 5, 2); // a second note that must survive
+        s.toggleNotesMode();
+        s.enter(0, 0, 1); // the answer
+        check("note 1 gone from same row", !hasNote(s, 0, 5, 1));
+        check("note 1 gone from same column", !hasNote(s, 5, 0, 1));
+        check("note 1 gone from same box", !hasNote(s, 1, 1, 1));
+        check("note 1 gone from same diagonal", !hasNote(s, 7, 7, 1));
+        check("note 1 kept in an unrelated cell", hasNote(s, 4, 2, 1));
+        check("other notes in a cleaned cell are kept", hasNote(s, 0, 5, 2));
+        s.undo();
+        check("undo puts the cleared notes back", hasNote(s, 0, 5, 1) && hasNote(s, 5, 0, 1)
+                && hasNote(s, 1, 1, 1) && hasNote(s, 7, 7, 1));
+
+        // --- 1. several cells at once ---
+        GameSession m = new GameSession(new Board());
+        m.toggleNotesMode();
+        List<int[]> row = List.of(new int[] {3, 0}, new int[] {3, 1}, new int[] {3, 2});
+        m.enterNotes(row, 5);
+        check("note added to all selected cells", hasNote(m, 3, 0, 5) && hasNote(m, 3, 1, 5) && hasNote(m, 3, 2, 5));
+        m.enterNotes(row, 5);
+        check("same key again removes it from all", !hasNote(m, 3, 0, 5) && !hasNote(m, 3, 1, 5));
+        m.toggleNotesMode();
+        m.enter(6, 0, 4);
+        m.enter(6, 1, 5);
+        m.enter(6, 2, 6);
+        m.erase(List.of(new int[] {6, 0}, new int[] {6, 1}, new int[] {6, 2}));
+        check("erase clears every selected cell",
+                m.board().get(6, 0) == 0 && m.board().get(6, 1) == 0 && m.board().get(6, 2) == 0);
+        m.undo();
+        check("one undo restores the whole multi-erase",
+                m.board().get(6, 0) == 4 && m.board().get(6, 1) == 5 && m.board().get(6, 2) == 6);
+        m.undo();
+        check("the next undo goes back to the entry before it", m.board().get(6, 2) == 0 && m.board().get(6, 1) == 5);
+
+        // --- 3. reset ---
+        Board puzzle = new Board();
+        puzzle.place(0, 0, 9);
+        puzzle.lockFilledCells();
+        GameSession r = new GameSession(puzzle);
+        r.enter(1, 1, 3);
+        r.enter(1, 2, 3); // breaks the box rule: one mistake
+        r.toggleNotesMode();
+        r.enter(5, 5, 7);
+        r.toggleNotesMode();
+        r.reset();
+        check("reset keeps the given digit", r.board().get(0, 0) == 9 && r.board().isGiven(0, 0));
+        check("reset removes the player's digits", r.board().get(1, 1) == 0);
+        check("reset clears notes", r.notesMask(5, 5) == 0);
+        check("reset clears mistakes", r.mistakes() == 0);
+        check("reset clears undo history", !r.undo());
+        check("game is still playable after reset", r.enter(1, 1, 3).accepted());
+
+        System.out.println(failures == 0 ? "\nAll checks passed." : "\n" + failures + " check(s) FAILED.");
+        System.exit(failures == 0 ? 0 : 1);
+    }
+}

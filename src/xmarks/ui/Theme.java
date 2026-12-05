@@ -8,10 +8,15 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -25,6 +30,11 @@ import java.util.Set;
  *   resources/buttons/undo.png, erase.png, pen_off.png, pen_on.png
  *   resources/fonts/title.ttf, body.ttf
  * Anything missing falls back to a font installed on the machine or to painting in code.
+ *
+ * Files are found on the classpath first (java -cp out:resources ...). If the resources folder
+ * is not on the classpath, a folder named "resources" is looked for next to the compiled
+ * classes, next to the folder you started the game from, and one level above each, so the art
+ * still shows up when the game is launched without the extra classpath entry.
  */
 public final class Theme {
     private Theme() {}
@@ -61,6 +71,7 @@ public final class Theme {
     private static final Map<String, Font> fonts = new HashMap<>();
     private static final Map<String, BufferedImage> images = new HashMap<>();
     private static Set<String> families;
+    private static List<Path> resourceDirs;
 
     /** Chunky display font for titles. */
     public static Font title(float size) {
@@ -92,7 +103,7 @@ public final class Theme {
         String path = "/" + name;
         if (images.containsKey(path)) return images.get(path);
         BufferedImage img = null;
-        try (InputStream in = Theme.class.getResourceAsStream(path)) {
+        try (InputStream in = open(path)) {
             if (in != null) img = ImageIO.read(in);
         } catch (Exception ignored) {
             // a damaged image behaves like a missing one
@@ -136,10 +147,50 @@ public final class Theme {
         return g2;
     }
 
+    /** Opens "/title.png" style paths from the classpath, or from a resources folder on disk. */
+    private static InputStream open(String path) {
+        InputStream in = Theme.class.getResourceAsStream(path);
+        if (in != null) return in;
+        for (Path dir : resourceDirs()) {
+            Path file = dir.resolve(path.substring(1));
+            if (Files.isRegularFile(file)) {
+                try {
+                    return Files.newInputStream(file);
+                } catch (IOException ignored) {
+                    // try the next folder
+                }
+            }
+        }
+        return null;
+    }
+
+    private static List<Path> resourceDirs() {
+        if (resourceDirs != null) return resourceDirs;
+        List<Path> bases = new ArrayList<>();
+        try {
+            Path code = Path.of(Theme.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            bases.add(Files.isDirectory(code) ? code : code.getParent());
+        } catch (Exception ignored) {
+            // no code location, the working folder still works
+        }
+        bases.add(Path.of("").toAbsolutePath());
+
+        List<Path> dirs = new ArrayList<>();
+        for (Path base : bases) {
+            for (Path p = base; p != null && dirs.size() < 12; p = p.getParent()) {
+                Path candidate = p.resolve("resources");
+                if (Files.isDirectory(candidate) && !dirs.contains(candidate)) dirs.add(candidate);
+                if (p.equals(base.getParent())) break; // only this folder and the one above it
+            }
+        }
+        resourceDirs = dirs;
+        return dirs;
+    }
+
     private static Font loadFont(String path) {
         if (fonts.containsKey(path)) return fonts.get(path);
         Font font = null;
-        try (InputStream in = Theme.class.getResourceAsStream(path)) {
+        try (InputStream in = open(path)) {
             if (in != null) font = Font.createFont(Font.TRUETYPE_FONT, in);
         } catch (Exception ignored) {
             // fall back to an installed font
