@@ -23,6 +23,8 @@ import java.util.Optional;
  *   nine lines of nine digits   the given mask, 1 for a locked cell
  *   mistakes=1
  *   seconds=24
+ *   note 0 3 5      optional, one line per cell with pencil notes: row, column, mask
+ *                   (bit d-1 of the mask is set for note d, so 5 means notes 1 and 3)
  *
  * Every method swallows IO problems and reports them through its return value, so a full
  * disk or a damaged file cannot crash the game.
@@ -59,6 +61,12 @@ public final class SaveManager {
         }
         sb.append("mistakes=").append(session.mistakes()).append('\n');
         sb.append("seconds=").append(session.elapsedSeconds()).append('\n');
+        for (int r = 0; r < Board.SIZE; r++) {
+            for (int c = 0; c < Board.SIZE; c++) {
+                int mask = session.notesMask(r, c);
+                if (mask != 0 && board.get(r, c) == 0) sb.append("note ").append(r).append(' ').append(c).append(' ').append(mask).append('\n');
+            }
+        }
 
         try {
             Files.createDirectories(file.toAbsolutePath().getParent());
@@ -83,6 +91,7 @@ public final class SaveManager {
             List<String> grids = new ArrayList<>();
             int mistakes = 0;
             long seconds = 0;
+            int[][] notes = new int[Board.SIZE][Board.SIZE];
 
             for (String raw : Files.readAllLines(file, StandardCharsets.UTF_8)) {
                 String line = raw.trim();
@@ -90,6 +99,11 @@ public final class SaveManager {
                 if (line.matches("[0-9]{9}")) grids.add(line);
                 else if (line.startsWith("mistakes=")) mistakes = Integer.parseInt(line.substring(9).trim());
                 else if (line.startsWith("seconds=")) seconds = Long.parseLong(line.substring(8).trim());
+                else if (line.startsWith("note ")) {
+                    String[] part = line.split("\\s+");
+                    int r = Integer.parseInt(part[1]), c = Integer.parseInt(part[2]);
+                    if (r >= 0 && r < Board.SIZE && c >= 0 && c < Board.SIZE) notes[r][c] = Integer.parseInt(part[3]);
+                }
             }
             if (grids.size() != 9 && grids.size() != 18) return Optional.empty();
 
@@ -110,8 +124,10 @@ public final class SaveManager {
                     if (d != 0 && board.findConflict(r, c, d) != null) return Optional.empty();
                 }
             }
-            return Optional.of(GameSession.restore(board, mistakes, seconds));
-        } catch (IOException | NumberFormatException e) {
+            GameSession session = GameSession.restore(board, mistakes, seconds);
+            session.restoreNotes(notes);
+            return Optional.of(session);
+        } catch (IOException | NumberFormatException | ArrayIndexOutOfBoundsException e) {
             return Optional.empty();
         }
     }

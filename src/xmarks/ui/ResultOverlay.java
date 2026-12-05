@@ -66,7 +66,7 @@ final class ResultOverlay extends JComponent {
             case WON -> {
                 label = "SCORE:";
                 scoreText = String.format("%,d", s.score());
-                detailText = s.mistakes() == 1 ? "1 mistake" : s.mistakes() + " mistakes";
+                detailText = mistakesText(s.mistakes());
             }
             case LOST -> {
                 label = "GAME OVER";
@@ -76,12 +76,16 @@ final class ResultOverlay extends JComponent {
             default -> {
                 label = "SOLVED BY THE PROGRAM";
                 scoreText = "0";
-                detailText = "No score for a solver finish";
+                detailText = mistakesText(s.mistakes()) + " \u00b7 no score";
             }
         }
         hover = -1;
         setVisible(true);
         repaint();
+    }
+
+    private static String mistakesText(int n) {
+        return n == 1 ? "1 mistake" : n + " mistakes";
     }
 
     void hideOverlay() {

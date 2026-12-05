@@ -55,6 +55,19 @@ public final class GameSession {
         return s;
     }
 
+    /**
+     * Puts saved pencil notes back. masks[r][c] has bit (d - 1) set for note d. Notes on filled
+     * cells and values outside 0..511 are ignored, so a hand-edited file cannot do harm.
+     */
+    public void restoreNotes(int[][] masks) {
+        for (int r = 0; r < Board.SIZE; r++) {
+            for (int c = 0; c < Board.SIZE; c++) {
+                int m = masks[r][c];
+                if (m > 0 && m <= 0x1FF && board.get(r, c) == 0) notes[r][c] = m;
+            }
+        }
+    }
+
     /** Called after every action. SaveManager.save is wired here by the launcher. */
     public void setOnChange(Consumer<GameSession> listener) {
         this.onChange = listener == null ? s -> {} : listener;

@@ -3,6 +3,10 @@ package xmarks;
 import xmarks.model.Board;
 import xmarks.model.GameSession;
 
+import xmarks.storage.SaveManager;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 /** Console check for the select-many, note-clearing and reset features. Run it like ConsoleCheck. */
@@ -75,6 +79,29 @@ public class FeatureCheck {
         check("reset clears mistakes", r.mistakes() == 0);
         check("reset clears undo history", !r.undo());
         check("game is still playable after reset", r.enter(1, 1, 3).accepted());
+
+        // --- saved notes ---
+        try {
+            Path dir = Files.createTempDirectory("xmarks-notes");
+            SaveManager saves = new SaveManager(dir.resolve("save.txt"));
+            GameSession n = new GameSession(new Board());
+            n.enter(0, 0, 5);
+            n.toggleNotesMode();
+            n.enter(4, 4, 1);
+            n.enter(4, 4, 3);
+            n.enter(8, 1, 9);
+            saves.save(n);
+            GameSession back = saves.load().orElseThrow();
+            check("saved notes come back after loading", back.notesMask(4, 4) == 5 && back.notesMask(8, 1) == 256);
+            check("saved digits still come back", back.board().get(0, 0) == 5);
+            Files.writeString(dir.resolve("old.txt"), Files.readString(dir.resolve("save.txt")).replaceAll("(?m)^note .*\\n", ""));
+            GameSession old = new SaveManager(dir.resolve("old.txt")).load().orElseThrow();
+            check("a save file without notes still loads", old.board().get(0, 0) == 5 && old.notesMask(4, 4) == 0);
+            Files.writeString(dir.resolve("bad.txt"), Files.readString(dir.resolve("save.txt")) + "note 99 99 7\nnote 1 1 oops\n");
+            check("a damaged note line is refused safely", new SaveManager(dir.resolve("bad.txt")).load().isEmpty());
+        } catch (java.io.IOException e) {
+            check("notes test could run: " + e.getMessage(), false);
+        }
 
         System.out.println(failures == 0 ? "\nAll checks passed." : "\n" + failures + " check(s) FAILED.");
         System.exit(failures == 0 ? 0 : 1);
