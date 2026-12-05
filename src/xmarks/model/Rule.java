@@ -1,6 +1,6 @@
 package xmarks.model;
 
-/** The four Sudoku X rules. Each one knows how to describe itself in a refusal message. */
+// the four rules of diagonal sudoku
 public enum Rule {
     ROW("in this row"),
     COLUMN("in this column"),
@@ -9,12 +9,11 @@ public enum Rule {
 
     private final String phrase;
 
-    Rule(String phrase) {
+    Rule(String phrase){
         this.phrase = phrase;
     }
 
-    /** Text such as "in this row", ready to be placed after "already appears". */
-    public String phrase() {
+    public String phrase(){
         return phrase;
     }
 }

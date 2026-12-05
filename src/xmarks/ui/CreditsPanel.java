@@ -1,6 +1,5 @@
 package xmarks.ui;
 
-/** Author and course details. */
 public class CreditsPanel extends InfoPanel {
     private static final String BODY =
             "X Marks The Spot: Diagonal Sudoku\n\n"

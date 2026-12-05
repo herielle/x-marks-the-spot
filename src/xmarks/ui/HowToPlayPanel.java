@@ -1,7 +1,7 @@
 package xmarks.ui;
 
-/** Rules and controls. */
-public class HowToPlayPanel extends InfoPanel {
+// shows the game rules and controls
+public class HowToPlayPanel extends InfoPanel{
     private static final String BODY =
             "Fill every cell with a digit from 1 to 9 so that no digit repeats in any row, column, "
             + "3×3 box, or either of the two long diagonals.\n\n"
@@ -17,7 +17,7 @@ public class HowToPlayPanel extends InfoPanel {
             + "RESET starts the puzzle over. SOLVE finishes it from the board as you left it. "
             + "Arrows move, N toggles notes, Esc pauses.";
 
-    public HowToPlayPanel(Runnable onBack) {
+    public HowToPlayPanel(Runnable onBack){
         super("How to play", BODY, onBack);
     }
 }
