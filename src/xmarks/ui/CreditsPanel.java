@@ -7,7 +7,8 @@ public class CreditsPanel extends InfoPanel {
             + "CMSC 122, Department of Computer Science and Mathematics\n"
             + "College of Science, University of the Philippines Tacloban\n"
             + "First Semester AY 2026 – 2027\n\n"
-            + "Built with Java and Swing.";
+            + "Built with Java and Swing. \n"
+            + "All elements were created by the developer.";
 
     public CreditsPanel(Runnable onBack) {
         super("Credits", BODY, onBack);
